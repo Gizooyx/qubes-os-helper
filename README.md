@@ -6,7 +6,7 @@ convenient built-in Qubes interface.
 ## Warning
 
 Personal tool, built for a specific dom0 setup. Read the code before you run
-it as root in your admin domain. Not affiliated with the Qubes OS Project.
+it as root in your admin domain.
 
 ## What it does
 
@@ -133,6 +133,18 @@ qubes_helper/
 └── tabs/                 # one module per tab
 ```
 
+<img width="892" height="890" alt="file" src="https://github.com/user-attachments/assets/24a60d00-e1e7-4253-9750-0de57cf69c32" />
+<img width="892" height="890" alt="text" src="https://github.com/user-attachments/assets/5b14f5cd-889b-4bcb-aa60-02642c30893e" />
+<img width="892" height="890" alt="salt" src="https://github.com/user-attachments/assets/5e1628f1-3f04-43d3-931d-534bf7452750" />
+<img width="892" height="890" alt="soft" src="https://github.com/user-attachments/assets/4cbdaa9d-6c31-41d8-9a52-8056381ec360" />
+<img width="892" height="890" alt="crypt" src="https://github.com/user-attachments/assets/e8a738a7-4865-4f09-afd6-6345c6421d3d" />
+
 ## License
 
 GPL-3.0-or-later, see [LICENSE](LICENSE).
+
+## If you find this useful, please support
+
+**BTC:** `bc1qgaaqd2qcezu69d5carhq9x0vyhgtgc0g5xqcxy`
+
+**XMR:** `472c2Um1313hy1aXfTmVHdDMTjDfqae1J1LwhoU9S2bXBgrFVvYndwpFQVtSMrCBNBADNftKcSVKePXQmPED41oKUuwXq2A`
