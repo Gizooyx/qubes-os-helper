@@ -43,25 +43,25 @@ command line or don't have a native GUI at all:
 ## Installation
 
 Only ever runs in dom0 - uses `qvm-run`/`qvm-copy-to-vm`/`qubesctl`, which
-don't exist anywhere else. dom0 has no direct network access, so getting
-the code there goes through Qubes' own mechanisms rather than a plain
-`git clone`. No separate dependency install should be needed: PyQt6 is
-already a standard part of dom0 on current Qubes OS, since the native
-Qube Manager and tray tools (`qui-domains`, `qui-devices`, ...) are built
-on it themselves.
+don't exist anywhere else. dom0 has no direct network access, and a qube
+can't push files into dom0 on its own either - every transfer into dom0
+has to be pulled from dom0's own side. No separate dependency install
+should be needed: PyQt6 is already a standard part of dom0 on current
+Qubes OS, since the native Qube Manager and tray tools (`qui-domains`,
+`qui-devices`, ...) are built on it themselves.
 
-1. Get the code into some regular (networked) qube first, e.g.:
+1. Clone the repo into some regular (networked) qube first:
    ```sh
    git clone https://github.com/Gizooyx/qubes-os-helper.git
    ```
-2. From that qube, send the folder to dom0 (pops up a confirmation dialog
-   in dom0, lands under `~/QubesIncoming/<source-qube>/`):
+2. From a **dom0 terminal**, pull the folder over (replace `<source-qube>`
+   with whichever qube you cloned it into):
    ```sh
-   qvm-copy qubes-os-helper
+   qvm-run --pass-io <source-qube> 'tar czf - -C /home/user qubes-os-helper' | tar xzf - -C ~/
    ```
-3. Run it, from wherever you moved the folder in dom0 - either form works:
+3. Run it, from wherever it landed in dom0 - either form works:
    ```sh
-   cd ~/QubesIncoming/<source-qube>/qubes-os-helper
+   cd ~/qubes-os-helper
    python3 qubes_helper.py
    python3 -m qubes_helper
    ```
