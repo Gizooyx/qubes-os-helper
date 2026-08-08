@@ -51,7 +51,7 @@ on it themselves.
 
 1. Get the code into some regular (networked) qube first, e.g.:
    ```sh
-   git clone https://github.com/<you>/qubes-helper.git
+   git clone https://github.com/Gizooyx/qubes-os-helper.git
    ```
 2. From that qube, send the folder to dom0 (pops up a confirmation dialog
    in dom0, lands under `~/QubesIncoming/<source-qube>/`):
