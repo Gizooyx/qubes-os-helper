@@ -1,7 +1,6 @@
 # QubesOS Helper
 
-A dom0 GUI for the everyday qube-management tasks that don't already have a
-convenient built-in Qubes interface.
+A dom0 GUI for the everyday qube-management tasks.
 
 ## Warning
 
