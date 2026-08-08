@@ -1,6 +1,7 @@
 # QubesOS Helper
 
-a little dom0 GUI for the everyday qube-management.
+A dom0 GUI for the everyday qube-management tasks that don't already have a
+convenient built-in Qubes interface.
 
 ## Warning
 
@@ -56,11 +57,11 @@ on it themselves.
 2. From that qube, send the folder to dom0 (pops up a confirmation dialog
    in dom0, lands under `~/QubesIncoming/<source-qube>/`):
    ```sh
-   qvm-copy qubes-helper
+   qvm-copy qubes-os-helper
    ```
 3. Run it, from wherever you moved the folder in dom0 - either form works:
    ```sh
-   cd ~/QubesIncoming/<source-qube>/qubes-helper
+   cd ~/QubesIncoming/<source-qube>/qubes-os-helper
    python3 qubes_helper.py
    python3 -m qubes_helper
    ```
@@ -75,7 +76,7 @@ Type=Application
 Name=QubesOS Helper
 Comment=File transfer, clipboard, Salt formulas, overview, software inventory, qube creation, encrypted pool and backup
 Exec=python3 -m qubes_helper
-Path=/path/to/qubes-helper
+Path=/path/to/qubes-os-helper
 Icon=preferences-system
 Terminal=false
 Categories=System;
