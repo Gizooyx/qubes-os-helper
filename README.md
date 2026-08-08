@@ -1,0 +1,137 @@
+# QubesOS Helper
+
+a little dom0 GUI for the everyday qube-management.
+
+## Warning
+
+Personal tool, built for a specific dom0 setup. Read the code before you run
+it as root in your admin domain. Not affiliated with the Qubes OS Project.
+
+## What it does
+
+QubesOS Helper is a single PyQt6 application that runs in dom0 and wraps a
+handful of `qvm-*`/`qubesctl` workflows that are either tedious on the
+command line or don't have a native GUI at all:
+
+- **File Transfer** - copy files/folders between dom0 and a qube in either
+  direction, including a remote file/folder browser for picking a path
+  inside a qube.
+- **Text / Clipboard** - send or fetch plain text between dom0 and a qube
+  via Qubes' own global clipboard (the same buffer Ctrl+Shift+C/V use).
+- **Salt Formulas** - install Salt states without memorizing `qubesctl`
+  incantations, including formulas you didn't write yourself. See below.
+- **Overview** - every qube at a glance: template, netvm, memory, label
+  color, running state, per-template disk usage, plus
+  start/restart/shutdown/terminal/remove actions on the selected row.
+- **Software Inventory** - list installed packages or search available ones
+  in dom0 or any qube, install/uninstall by clicking results, plus a
+  one-click "common extras" section for what a fresh minimal template
+  usually lacks (passwordless sudo, audio, USB passthrough, file manager,
+  browser, terminal, text editor, password manager).
+- **Create Qube** - optionally clone a template first, create an AppVM from
+  it, pick a storage pool, and choose which of the template's installed
+  apps show up in its menu.
+- **Encrypted Pool** - a LUKS-encrypted, LVM-thin storage pool for sensitive
+  qubes. Create it, open it when you need it (passphrase prompt), close it
+  when you're done - closing wipes the key from kernel memory and hides the
+  qubes inside from menus and Qube Manager until you open it again.
+- **Backup** - thin wrapper around `qvm-backup`, included mainly for
+  convenience alongside everything else - Qubes' own Qube Manager and
+  backup GUI already cover this natively.
+
+## Installation
+
+Only ever runs in dom0 - uses `qvm-run`/`qvm-copy-to-vm`/`qubesctl`, which
+don't exist anywhere else. dom0 has no direct network access, so getting
+the code there goes through Qubes' own mechanisms rather than a plain
+`git clone`. No separate dependency install should be needed: PyQt6 is
+already a standard part of dom0 on current Qubes OS, since the native
+Qube Manager and tray tools (`qui-domains`, `qui-devices`, ...) are built
+on it themselves.
+
+1. Get the code into some regular (networked) qube first, e.g.:
+   ```sh
+   git clone https://github.com/<you>/qubes-helper.git
+   ```
+2. From that qube, send the folder to dom0 (pops up a confirmation dialog
+   in dom0, lands under `~/QubesIncoming/<source-qube>/`):
+   ```sh
+   qvm-copy qubes-helper
+   ```
+3. Run it, from wherever you moved the folder in dom0 - either form works:
+   ```sh
+   cd ~/QubesIncoming/<source-qube>/qubes-helper
+   python3 qubes_helper.py
+   python3 -m qubes_helper
+   ```
+
+### Desktop menu entry
+
+```sh
+mkdir -p ~/.local/share/applications
+cat > ~/.local/share/applications/qubes-helper.desktop << 'EOF'
+[Desktop Entry]
+Type=Application
+Name=QubesOS Helper
+Comment=File transfer, clipboard, Salt formulas, overview, software inventory, qube creation, encrypted pool and backup
+Exec=python3 -m qubes_helper
+Path=/path/to/qubes-helper
+Icon=preferences-system
+Terminal=false
+Categories=System;
+StartupNotify=true
+EOF
+```
+
+Adjust `Path=` to wherever you cloned/copied this project.
+
+## Salt Formulas
+
+Point the Salt Formulas tab at a folder of Salt states - either already on
+this machine or fetched from a qube - and it copies them into `/srv/salt`,
+then lets you test (dry run) and install through `qubesctl` without typing
+the commands by hand. Every real install shows a dialog with the exact
+commands and the actual `.sls` source first, so nothing runs as root
+without a look.
+
+A formula is recognized one of two ways:
+
+- The simple case: a folder with a `clone.top`/`repo.top`/`create.top`
+  triplet, applied to `template-<name>` in that order. No configuration
+  needed.
+- Anything else - including a formula you didn't write yourself - needs a
+  `qubes-helper.json` manifest at the top of its folder:
+
+  ```json
+  {
+    "steps": [
+      { "state": "myformula.clone",  "target": "dom0" },
+      { "state": "myformula.repo",   "target": "template" },
+      { "state": "myformula.create", "target": "dom0" }
+    ]
+  }
+  ```
+
+  `steps` runs in the order given. `target` is `dom0`, `template`
+  (shorthand for this formula's own `template-<name>`), or the name of a
+  qube an earlier step already created. Every `state` must start with the
+  formula's own folder name - the tool refuses anything else outright, so
+  a manifest can't be used to point at some unrelated state elsewhere on
+  the system.
+
+## Project layout
+
+```
+qubes_helper/
+├── core.py            # pure logic, zero Qt dependency
+├── icons.py            # Qt icon/status-dot helpers
+├── widgets.py          # shared building blocks (CommandRunner, LogView, ...)
+├── dialogs.py           # standalone modal dialogs
+├── main_window.py       # wires all tabs together
+├── app.py                # entry point
+└── tabs/                 # one module per tab
+```
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE).
