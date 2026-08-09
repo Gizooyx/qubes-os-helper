@@ -58,9 +58,8 @@ class EncryptedPoolTab(QtWidgets.QWidget):
         self.new_name_edit = QtWidgets.QLineEdit()
         self.new_name_edit.setPlaceholderText("e.g. mysecrets - never 'vault', see tooltip")
         self.new_name_edit.setToolTip(
-            "QubesOS ships a default AppVM named 'vault' on a stock install. A pool "
-            "sharing that name is confusing even though it's no longer unsafe - pick "
-            "something else."
+            "QubesOS ships a default AppVM named 'vault' on a stock install - pick a "
+            "different name to avoid confusion."
         )
         create_form.addRow("Pool name:", self.new_name_edit)
 
