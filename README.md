@@ -4,8 +4,7 @@ A little dom0 GUI for the everyday qube-management tasks.
 
 ## Warning
 
-Personal tool, built for a specific dom0 setup. Read the code before you run
-it as root in your admin domain.
+Personal tool. Read the code before you run it as root in dom0.
 
 ## What it does
 
