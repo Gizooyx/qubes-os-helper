@@ -145,12 +145,12 @@ qubes_helper/
 ├── app.py                # entry point
 └── tabs/                 # one module per tab
 ```
-
-<img width="892" height="890" alt="file" src="https://github.com/user-attachments/assets/24a60d00-e1e7-4253-9750-0de57cf69c32" />
+<img width="898" height="890" alt="file" src="https://github.com/user-attachments/assets/3ddbb511-fe3d-4f7a-97c2-80c73a59978d" />
 <img width="892" height="890" alt="text" src="https://github.com/user-attachments/assets/5b14f5cd-889b-4bcb-aa60-02642c30893e" />
 <img width="892" height="890" alt="salt" src="https://github.com/user-attachments/assets/5e1628f1-3f04-43d3-931d-534bf7452750" />
 <img width="892" height="890" alt="soft" src="https://github.com/user-attachments/assets/4cbdaa9d-6c31-41d8-9a52-8056381ec360" />
-<img width="892" height="890" alt="crypt" src="https://github.com/user-attachments/assets/e8a738a7-4865-4f09-afd6-6345c6421d3d" />
+<img width="898" height="890" alt="luks" src="https://github.com/user-attachments/assets/7f2903e7-9b53-4473-bc26-53865e0a2b4b" />
+
 
 ## License
 
