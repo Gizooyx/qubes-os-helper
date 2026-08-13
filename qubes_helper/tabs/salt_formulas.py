@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Salt Formulas tab: auto-detects formulas present in a qube (a
 qubes-helper.json manifest, or the legacy clone.top/create.top convention -
-see docs/MANIFEST.md), copies selected ones into /srv/salt, then tests or
-installs from an equally auto-detected local list."""
+see the qubes-helper.json section in README.md), copies selected ones into
+/srv/salt, then tests or installs from an equally auto-detected local list."""
 
 import json
 import logging

@@ -2,12 +2,12 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Small shared Qt building blocks used by every tab: the async shell
-command runner, the read-only log view, and the qube-picker combo box
-refresh helper."""
+command runner, the read-only log view, the qube-picker combo box
+refresh helper, and the dom0 resize offer."""
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
-from qubes_helper.core import list_qubes
+from qubes_helper.core import build_dom0_resize_script, dom0_free_gb, list_qubes
 from qubes_helper.icons import state_dot_icon
 
 
@@ -88,6 +88,92 @@ class LogView(QtWidgets.QPlainTextEdit):
         cursor.insertText(text)
         self.setTextCursor(cursor)
         self.ensureCursorVisible()
+
+
+class Dom0ResizeHelper(QtCore.QObject):
+    """'Not enough space' -> offer to grow dom0's own root filesystem,
+    shared by every tab whose pool lives on it (LUKS Pool, Ephemeral
+    Pool). Triple-gated (question, GB input, warning, typed 'GROW')
+    since this resizes the admin domain itself, not a disposable qube -
+    kept in one place so a future safety change doesn't need to be
+    copied into every tab that offers it.
+
+    Does not chain into re-creating the pool afterward - the log tells
+    the user to retry manually, same as before this was shared."""
+
+    finished = QtCore.pyqtSignal(bool)  # True = resize ran and succeeded
+
+    def __init__(self, parent_widget, log_view):
+        super().__init__(parent_widget)
+        self.parent_widget = parent_widget
+        self.log = log_view
+        self.runner = None
+        self._buttons = ()
+
+    def offer(self, free_gb, needed_gb, buttons=()):
+        self._buttons = buttons
+        for b in buttons:
+            b.setEnabled(False)
+
+        reply = QtWidgets.QMessageBox.question(
+            self.parent_widget, "Not enough space",
+            f"dom0 only has {free_gb}GB free, but this needs {needed_gb}GB.\n\n"
+            "Grow dom0's own root filesystem first? This resizes dom0 itself, at your "
+            "own risk - do this only if you understand what it does.",
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
+            QtWidgets.QMessageBox.StandardButton.No,
+        )
+        if reply != QtWidgets.QMessageBox.StandardButton.Yes:
+            return self._finish(False)
+
+        add_gb, ok = QtWidgets.QInputDialog.getInt(
+            self.parent_widget, "Grow dom0", "Grow dom0's root filesystem by how many GB?",
+            value=max(needed_gb - free_gb, 1), min=1, max=2000,
+        )
+        if not ok:
+            return self._finish(False)
+
+        confirm1 = QtWidgets.QMessageBox.warning(
+            self.parent_widget, "Confirm dom0 resize (1/2)",
+            f"This runs 'lvresize -L +{add_gb}G' and 'resize2fs' on dom0's own root "
+            "filesystem. This is your admin domain, not a disposable qube. Continue?",
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
+            QtWidgets.QMessageBox.StandardButton.No,
+        )
+        if confirm1 != QtWidgets.QMessageBox.StandardButton.Yes:
+            return self._finish(False)
+
+        typed, ok = QtWidgets.QInputDialog.getText(
+            self.parent_widget, "Confirm dom0 resize (2/2)",
+            f"Type GROW to confirm resizing dom0's root filesystem by {add_gb}GB:",
+        )
+        if not ok or typed.strip() != "GROW":
+            QtWidgets.QMessageBox.warning(
+                self.parent_widget, "Not confirmed", "Resize cancelled - typed confirmation didn't match."
+            )
+            return self._finish(False)
+
+        script = build_dom0_resize_script(add_gb)
+        self.log.clear()
+        self.runner = CommandRunner([script], stop_on_failure=True)
+        self.runner.output.connect(self.log.append_text)
+        self.runner.meta.connect(self.log.append_text)
+        self.runner.finished.connect(self._on_run_finished)
+        self.runner.start()
+
+    def _on_run_finished(self, success):
+        if success:
+            self.log.append_text(
+                f"\n=== dom0 resized ({dom0_free_gb()}GB now free) - try again to continue. ===\n"
+            )
+        else:
+            self.log.append_text("\n=== Resize failed - see output above. ===\n")
+        self._finish(success)
+
+    def _finish(self, success):
+        for b in self._buttons:
+            b.setEnabled(True)
+        self.finished.emit(success)
 
 
 def qube_combo_refresh(combo):

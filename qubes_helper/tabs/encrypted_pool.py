@@ -1,9 +1,22 @@
 # SPDX-FileCopyrightText: 2026 Gizooyx
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Encrypted Pool tab: create/open/close/remove a LUKS+LVM-thin storage
-pool for sensitive qubes. Closed means gone from 'qvm-pool --list', not
-just locked-but-listed - matches what closing actually does."""
+"""Encrypted Pools tab: two related but different sub-tabs, wrapped by
+EncryptedPoolsTab in a nested QTabWidget.
+
+LUKS Pool (EncryptedPoolTab, this module) - create/open/close/remove a
+LUKS+LVM-thin storage pool for sensitive qubes, unlocked with a
+passphrase you remember, meant to persist.
+
+Ephemeral Pool (EphemeralPoolTab, qubes_helper/tabs/ephemeral_pool.py) -
+no passphrase, no persistence by design: a fresh pool with a random key
+is created on every boot and destroyed on every shutdown, automatically,
+via a systemd service. A deliberately different category of feature from
+every other tab in this tool - everything else only runs while you're
+actively using it; this one keeps running unattended once set up. Split
+into its own module rather than living here too - two full tab
+implementations in one file stopped matching the rest of tabs/'s
+one-module-per-tab layout."""
 
 import logging
 
@@ -15,7 +28,6 @@ from qubes_helper.core import (
     build_cryptpool_create_script,
     build_cryptpool_open_script,
     build_cryptpool_remove_script,
-    build_dom0_resize_script,
     dom0_free_gb,
     list_cryptpools,
     list_pool_names,
@@ -24,7 +36,8 @@ from qubes_helper.core import (
     validate_cryptpool_name,
 )
 from qubes_helper.icons import state_dot_icon
-from qubes_helper.widgets import CommandRunner, LogView
+from qubes_helper.tabs.ephemeral_pool import EphemeralPoolTab
+from qubes_helper.widgets import CommandRunner, Dom0ResizeHelper, LogView
 
 log = logging.getLogger("qubes_helper")
 
@@ -38,6 +51,7 @@ class EncryptedPoolTab(QtWidgets.QWidget):
         super().__init__(parent)
         self.runner = None
         self._build_ui()
+        self._resize_helper = Dom0ResizeHelper(self, self.log)
         self._refresh_pools()
 
     @staticmethod
@@ -170,7 +184,7 @@ class EncryptedPoolTab(QtWidgets.QWidget):
 
         free_gb = dom0_free_gb()
         if free_gb < size_gb:
-            self._offer_resize(free_gb, size_gb)
+            self._resize_helper.offer(free_gb, size_gb, buttons=[self.create_btn])
             return
 
         reply = QtWidgets.QMessageBox.question(
@@ -205,62 +219,6 @@ class EncryptedPoolTab(QtWidgets.QWidget):
             self.new_name_edit.clear()
         self._refresh_pools()
 
-    def _offer_resize(self, free_gb, needed_gb):
-        reply = QtWidgets.QMessageBox.question(
-            self, "Not enough space",
-            f"dom0 only has {free_gb}GB free, but this pool needs {needed_gb}GB.\n\n"
-            "Grow dom0's own root filesystem first? This resizes dom0 itself, at your "
-            "own risk - do this only if you understand what it does.",
-            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
-            QtWidgets.QMessageBox.StandardButton.No,
-        )
-        if reply != QtWidgets.QMessageBox.StandardButton.Yes:
-            return
-
-        add_gb, ok = QtWidgets.QInputDialog.getInt(
-            self, "Grow dom0", "Grow dom0's root filesystem by how many GB?",
-            value=max(needed_gb - free_gb, 1), min=1, max=2000,
-        )
-        if not ok:
-            return
-
-        confirm1 = QtWidgets.QMessageBox.warning(
-            self, "Confirm dom0 resize (1/2)",
-            f"This runs 'lvresize -L +{add_gb}G' and 'resize2fs' on dom0's own root "
-            "filesystem. This is your admin domain, not a disposable qube. Continue?",
-            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
-            QtWidgets.QMessageBox.StandardButton.No,
-        )
-        if confirm1 != QtWidgets.QMessageBox.StandardButton.Yes:
-            return
-
-        typed, ok = QtWidgets.QInputDialog.getText(
-            self, "Confirm dom0 resize (2/2)",
-            f"Type GROW to confirm resizing dom0's root filesystem by {add_gb}GB:",
-        )
-        if not ok or typed.strip() != "GROW":
-            QtWidgets.QMessageBox.warning(self, "Not confirmed", "Resize cancelled - typed confirmation didn't match.")
-            return
-
-        script = build_dom0_resize_script(add_gb)
-        self.log.clear()
-        self.create_btn.setEnabled(False)
-        self.runner = CommandRunner([script], stop_on_failure=True)
-        self.runner.output.connect(self.log.append_text)
-        self.runner.meta.connect(self.log.append_text)
-        self.runner.finished.connect(self._on_resize_finished)
-        self.runner.start()
-
-    def _on_resize_finished(self, success):
-        self.create_btn.setEnabled(True)
-        if success:
-            self.log.append_text(
-                f"\n=== dom0 resized ({dom0_free_gb()}GB now free). "
-                "Click 'Check space && create' again to continue. ===\n"
-            )
-        else:
-            self.log.append_text("\n=== Resize failed - see output above. ===\n")
-
     def _prompt_new_passphrase(self):
         pw1, ok = QtWidgets.QInputDialog.getText(
             self, "Set passphrase", "New LUKS passphrase for this pool:",
@@ -292,7 +250,7 @@ class EncryptedPoolTab(QtWidgets.QWidget):
         if not ok or not pw:
             return
 
-        script = self._as_root(build_cryptpool_open_script(name))
+        script = self._as_root(build_cryptpool_open_script(name, qubes_in_pool(name)))
         stdin_payload = (pw + "\n").encode()
         pw = None  # noqa: F841
 
@@ -371,3 +329,21 @@ class EncryptedPoolTab(QtWidgets.QWidget):
         self.runner.meta.connect(self.log.append_text)
         self.runner.finished.connect(self._on_open_close_finished)
         self.runner.start()
+
+
+class EncryptedPoolsTab(QtWidgets.QWidget):
+    """Container for the two related-but-different sub-tabs: LUKS Pool
+    (persistent, passphrase-protected) and Ephemeral Pool (no
+    passphrase, destroyed and recreated every boot/shutdown). Nested one
+    level deeper than the main tab bar so Ephemeral Pool doesn't sit
+    next to LUKS Pool as if it were equally simple - it's a
+    different category of feature (see EphemeralPoolTab's docstring)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        inner_tabs = QtWidgets.QTabWidget()
+        inner_tabs.addTab(EncryptedPoolTab(), "LUKS Pool")
+        inner_tabs.addTab(EphemeralPoolTab(), "Ephemeral Pool")
+        layout.addWidget(inner_tabs)

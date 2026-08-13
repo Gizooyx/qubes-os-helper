@@ -3,25 +3,105 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """File Transfer tab: copy files/folders between dom0 and a qube, either
 direction, including a remote file/folder browser for picking a path
-inside a qube."""
+inside a qube, and a screenshot capture shortcut for the dom0 -> Qube
+direction."""
 
 import logging
 import os
+import subprocess
+import tempfile
 
-from PyQt6 import QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets
 
-from qubes_helper.core import _shquote, build_safe_remote_tar_extract_script
-from qubes_helper.dialogs import RemoteBrowseDialog
+from qubes_helper.core import (
+    _shquote,
+    build_safe_remote_tar_extract_script,
+    generate_screenshot_filename,
+    parse_xdotool_geometry,
+    save_clean_png,
+    verify_png_is_clean,
+)
+from qubes_helper.dialogs import RegionSelectDialog, RemoteBrowseDialog
 from qubes_helper.widgets import CommandRunner, LogView, qube_combo_refresh
 
 log = logging.getLogger("qubes_helper")
+
+
+def _grab_full_screen_pixmap():
+    return QtWidgets.QApplication.primaryScreen().grabWindow(0)
+
+
+def _pixmap_to_rgba_bytes(pixmap):
+    """Qt may pad each scanline to a stride wider than width*4 for
+    alignment; save_clean_png()/Pillow assume tightly packed rows, so a
+    padded stride has to be stripped here rather than passed through."""
+    image = pixmap.toImage().convertToFormat(QtGui.QImage.Format.Format_RGBA8888)
+    width, height = image.width(), image.height()
+    bytes_per_line = image.bytesPerLine()
+    ptr = image.constBits()
+    ptr.setsize(image.sizeInBytes())
+    raw = bytes(ptr)
+    if bytes_per_line == width * 4:
+        return width, height, raw
+    row_width = width * 4
+    rows = [raw[i * bytes_per_line : i * bytes_per_line + row_width] for i in range(height)]
+    return width, height, b"".join(rows)
+
+
+def _select_window_geometry():
+    """Runs `xdotool selectwindow` (blocks until the user clicks a
+    window), then reads that window's exact bounds. Returns
+    (rect, window_id, error)."""
+    try:
+        result = subprocess.run(["xdotool", "selectwindow"], capture_output=True, text=True, timeout=60)
+    except Exception:
+        return None, None, "xdotool selectwindow failed to run"
+    window_id = result.stdout.strip()
+    if result.returncode != 0 or not window_id:
+        return None, None, "No window selected"
+
+    try:
+        geo_result = subprocess.run(
+            ["xdotool", "getwindowgeometry", "--shell", window_id],
+            capture_output=True, text=True, timeout=15,
+        )
+    except Exception:
+        return None, None, "xdotool getwindowgeometry failed to run"
+    if geo_result.returncode != 0:
+        return None, None, "Could not read window geometry"
+
+    try:
+        geo = parse_xdotool_geometry(geo_result.stdout)
+    except ValueError as exc:
+        return None, None, str(exc)
+    rect = QtCore.QRect(geo["X"], geo["Y"], geo["WIDTH"], geo["HEIGHT"])
+    return rect, window_id, None
+
+
+def _raise_window(window_id):
+    """Brings the selected window to the front before the actual grab -
+    without this, a full-screen-grab-then-crop approach captures
+    whatever is visually on top at that pixel, which can be a different
+    window if the selected one was partially obscured. Best-effort; a
+    failure here still lets capture proceed (just possibly still
+    occluded)."""
+    try:
+        subprocess.run(["xdotool", "windowactivate", window_id], timeout=10)
+    except Exception:
+        pass
 
 
 class FileTransferTab(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.runner = None
+        self._pending_screenshot_path = None
         self._build_ui()
+        # A tab embedded in QTabWidget never gets its own closeEvent
+        # when the main window closes - confirmed live, only a genuine
+        # top-level window does. aboutToQuit fires regardless of widget
+        # hierarchy, whenever the application as a whole is closing.
+        QtWidgets.QApplication.instance().aboutToQuit.connect(self._discard_pending_screenshot)
 
     def _build_ui(self):
         layout = QtWidgets.QVBoxLayout(self)
@@ -60,11 +140,31 @@ class FileTransferTab(QtWidgets.QWidget):
         src_row.addWidget(pick_dir_btn)
         to_form.addRow("Source in dom0:", src_row)
 
+        screenshot_row = QtWidgets.QHBoxLayout()
+        screenshot_region_btn = QtWidgets.QPushButton("Screenshot (region)...")
+        screenshot_region_btn.clicked.connect(self._capture_region)
+        screenshot_row.addWidget(screenshot_region_btn)
+        screenshot_window_btn = QtWidgets.QPushButton("Screenshot (window)...")
+        screenshot_window_btn.clicked.connect(self._capture_window)
+        screenshot_row.addWidget(screenshot_window_btn)
+        to_form.addRow("Or capture:", screenshot_row)
+
+        self.screenshot_preview_label = QtWidgets.QLabel()
+        self.screenshot_preview_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        self.screenshot_preview_label.setStyleSheet("border: 1px solid gray;")
+        self.screenshot_preview_label.setFixedHeight(160)
+        self.screenshot_preview_label.setVisible(False)
+        to_form.addRow("", self.screenshot_preview_label)
+
+        self.screenshot_verify_label = QtWidgets.QLabel()
+        self.screenshot_verify_label.setVisible(False)
+        to_form.addRow("", self.screenshot_verify_label)
+
         self.to_qube_mode_quick = QtWidgets.QRadioButton(
-            "Quick send (qvm-copy-to-vm - lands in ~/QubesIncoming/dom0/, asks for confirmation in the qube)"
+            "Quick send (qvm-copy-to-vm - lands in ~/QubesIncoming/dom0/)"
         )
         self.to_qube_mode_packed = QtWidgets.QRadioButton(
-            "Send to a specific path (packed as archive, unpacked automatically at the destination, no confirmation popup)"
+            "Send to a specific path (packed as archive, unpacked automatically at a destination you choose)"
         )
         self.to_qube_mode_quick.setChecked(True)
         self.to_qube_mode_quick.toggled.connect(self._update_to_qube_dest_visibility)
@@ -141,6 +241,97 @@ class FileTransferTab(QtWidgets.QWidget):
         path = QtWidgets.QFileDialog.getExistingDirectory(self, "Choose destination folder")
         if path:
             self.dom0_dest_edit.setText(path)
+
+    def _discard_pending_screenshot(self):
+        """Removes a captured-but-not-yet-sent screenshot still on disk
+        - called before starting a new capture (an earlier one that was
+        never sent would otherwise sit there indefinitely), on window
+        close, and after a send finishes (success or not). Also used
+        for a file that failed metadata verification - refusing to fill
+        the source field isn't enough on its own, the file itself
+        shouldn't remain either. Also resets the preview and verify
+        labels - without this a stale "Verified clean" from an earlier
+        screenshot would keep showing after that screenshot was gone,
+        misleadingly suggesting the current send was checked too."""
+        self.screenshot_preview_label.clear()
+        self.screenshot_preview_label.setVisible(False)
+        self.screenshot_verify_label.clear()
+        self.screenshot_verify_label.setVisible(False)
+        if not self._pending_screenshot_path:
+            return
+        try:
+            os.remove(self._pending_screenshot_path)
+            os.rmdir(os.path.dirname(self._pending_screenshot_path))
+        except OSError:
+            pass
+        self._pending_screenshot_path = None
+
+    def _capture_region(self):
+        self.window().hide()
+        QtCore.QTimer.singleShot(150, self._do_capture_region)
+
+    def _do_capture_region(self):
+        full = _grab_full_screen_pixmap()
+        dialog = RegionSelectDialog(full, parent=self)
+        result = dialog.exec()
+        self.window().show()
+        if result != QtWidgets.QDialog.DialogCode.Accepted or not dialog.selected_rect:
+            self.log.appendPlainText("Region capture cancelled.")
+            return
+        self._finish_screenshot_capture(full.copy(dialog.selected_rect))
+
+    def _capture_window(self):
+        self.window().hide()
+        QtCore.QTimer.singleShot(150, self._do_capture_window)
+
+    def _do_capture_window(self):
+        rect, window_id, err = _select_window_geometry()
+        if err or rect is None:
+            self.window().show()
+            self.log.appendPlainText(f"Window capture failed: {err}")
+            return
+        _raise_window(window_id)
+        QtCore.QTimer.singleShot(200, lambda: self._finish_window_capture(rect))
+
+    def _finish_window_capture(self, rect):
+        full = _grab_full_screen_pixmap()
+        self.window().show()
+        self._finish_screenshot_capture(full.copy(rect))
+
+    def _finish_screenshot_capture(self, pixmap):
+        self._discard_pending_screenshot()
+        width, height, rgba = _pixmap_to_rgba_bytes(pixmap)
+        tmp_dir = tempfile.mkdtemp(prefix="qh-screenshot-")
+        path = os.path.join(tmp_dir, generate_screenshot_filename())
+        try:
+            save_clean_png(width, height, rgba, path)
+        except Exception as exc:
+            self.log.appendPlainText(f"Failed to save screenshot: {exc}")
+            return
+
+        ok, chunks = verify_png_is_clean(path)
+        if not ok:
+            self._pending_screenshot_path = path
+            self._discard_pending_screenshot()
+            self.screenshot_verify_label.setText(f"REFUSING TO OFFER SEND - unexpected PNG chunks: {chunks}")
+            self.screenshot_verify_label.setStyleSheet("color: red; font-weight: bold;")
+            self.screenshot_verify_label.setVisible(True)
+            self.log.appendPlainText(f"Metadata verification FAILED, discarded: {chunks}")
+            return
+
+        self._pending_screenshot_path = path
+        self.dom0_path_edit.setText(path)
+        self.screenshot_preview_label.setPixmap(
+            pixmap.scaled(
+                self.screenshot_preview_label.width() or 400, 160,
+                QtCore.Qt.AspectRatioMode.KeepAspectRatio, QtCore.Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+        self.screenshot_preview_label.setVisible(True)
+        self.screenshot_verify_label.setText(f"Verified clean - only chunks: {', '.join(chunks)}")
+        self.screenshot_verify_label.setStyleSheet("color: green;")
+        self.screenshot_verify_label.setVisible(True)
+        self.log.appendPlainText(f"Captured {width}x{height} screenshot, verified clean ({', '.join(chunks)}).")
 
     def _current_qube(self):
         return self.qube_combo.currentData()
@@ -229,7 +420,6 @@ class FileTransferTab(QtWidgets.QWidget):
         self._start_runner(commands)
 
     def _remote_path_exists(self, qube, path):
-        import subprocess
         cmd = f"qvm-run -p {_shquote(qube)} 'test -e {_shquote(path)}'"
         try:
             r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=15)
@@ -250,3 +440,4 @@ class FileTransferTab(QtWidgets.QWidget):
     def _on_finished(self, success):
         self.action_btn.setEnabled(True)
         self.log.append_text("\n=== Done (success) ===\n" if success else "\n=== Done (with errors) ===\n")
+        self._discard_pending_screenshot()

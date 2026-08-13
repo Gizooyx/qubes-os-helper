@@ -278,7 +278,7 @@ class QubeWizardTab(QtWidgets.QWidget):
             f"--label {_shquote(label)}"
         )
         if pool and pool != default_pool_name():
-            create_cmd += f" --pool {_shquote(pool)}"
+            create_cmd += f" -P {_shquote(pool)}"
         create_cmd += f" {_shquote(name)}"
         commands = [create_cmd]
         if netvm is not None:

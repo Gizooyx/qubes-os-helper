@@ -9,7 +9,7 @@ from qubes_helper.tabs.about import AboutTab
 from qubes_helper.tabs.backup import BackupTab
 from qubes_helper.tabs.clipboard import ClipboardTab
 from qubes_helper.tabs.create_qube import QubeWizardTab
-from qubes_helper.tabs.encrypted_pool import EncryptedPoolTab
+from qubes_helper.tabs.encrypted_pool import EncryptedPoolsTab
 from qubes_helper.tabs.file_transfer import FileTransferTab
 from qubes_helper.tabs.salt_formulas import SaltFormulaTab
 from qubes_helper.tabs.software_inventory import SoftwareInventoryTab
@@ -28,7 +28,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tabs.addTab(TemplateOverviewTab(), "Overview")
         tabs.addTab(SoftwareInventoryTab(), "Software Inventory")
         tabs.addTab(QubeWizardTab(), "Create Qube")
-        tabs.addTab(EncryptedPoolTab(), "Encrypted Pool")
+        tabs.addTab(EncryptedPoolsTab(), "Encrypted Pools")
         tabs.addTab(BackupTab(), "Backup")
         tabs.addTab(AboutTab(), "About")
         self.setCentralWidget(tabs)

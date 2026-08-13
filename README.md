@@ -1,10 +1,12 @@
 # QubesOS Helper
 
-A little dom0 GUI for the everyday qube-management tasks.
+A dom0 GUI for the everyday qube-management tasks that don't already have a
+convenient built-in Qubes interface.
 
 ## Warning
 
-Personal tool. Read the code before you run it as root in dom0.
+Personal tool, built for a specific dom0 setup. Read the code before you run
+it as root in your admin domain. Not affiliated with the Qubes OS Project.
 
 ## What it does
 
@@ -14,7 +16,10 @@ command line or don't have a native GUI at all:
 
 - **File Transfer** - copy files/folders between dom0 and a qube in either
   direction, including a remote file/folder browser for picking a path
-  inside a qube.
+  inside a qube. Also a screenshot shortcut (region or a single window,
+  via `xdotool`) straight into the dom0 -> Qube source field - the
+  resulting PNG is verified metadata-free before it's ever offered for
+  sending.
 - **Text / Clipboard** - send or fetch plain text between dom0 and a qube
   via Qubes' own global clipboard (the same buffer Ctrl+Shift+C/V use).
 - **Salt Formulas** - install Salt states without memorizing `qubesctl`
@@ -30,10 +35,16 @@ command line or don't have a native GUI at all:
 - **Create Qube** - optionally clone a template first, create an AppVM from
   it, pick a storage pool, and choose which of the template's installed
   apps show up in its menu.
-- **Encrypted Pool** - a LUKS-encrypted, LVM-thin storage pool for sensitive
-  qubes. Create it, open it when you need it (passphrase prompt), close it
-  when you're done - closing wipes the key from kernel memory and hides the
-  qubes inside from menus and Qube Manager until you open it again.
+- **Encrypted Pools** - two related storage-pool features, nested under one
+  tab. **LUKS Pool** - a passphrase-protected LUKS+LVM-thin pool for
+  sensitive qubes, meant to persist: create it, open it when you need it
+  (passphrase prompt), close it when you're done - closing wipes the key
+  from kernel memory and hides the qubes inside from menus and Qube Manager
+  until you open it again. **Ephemeral Pool** - the opposite: no passphrase,
+  no persistence by design. A fresh encrypted pool with a random key is
+  created on every boot and destroyed on every shutdown, automatically, via
+  a systemd service - for disposable-VM templates that should never leave
+  anything behind.
 - **Backup** - thin wrapper around `qvm-backup`, included mainly for
   convenience alongside everything else - Qubes' own Qube Manager and
   backup GUI already cover this natively.
@@ -43,10 +54,14 @@ command line or don't have a native GUI at all:
 Only ever runs in dom0 - uses `qvm-run`/`qvm-copy-to-vm`/`qubesctl`, which
 don't exist anywhere else. dom0 has no direct network access, and a qube
 can't push files into dom0 on its own either - every transfer into dom0
-has to be pulled from dom0's own side. No separate dependency install
-should be needed: PyQt6 is already a standard part of dom0 on current
-Qubes OS, since the native Qube Manager and tray tools (`qui-domains`,
-`qui-devices`, ...) are built on it themselves.
+has to be pulled from dom0's own side. PyQt6 is already a standard part
+of dom0 on current Qubes OS, since the native Qube Manager and tray
+tools (`qui-domains`, `qui-devices`, ...) are built on it themselves.
+Pillow (used for metadata-free screenshot saving) is often present too,
+but not guaranteed - `pip install --user Pillow` if `python3 -m qubes_helper`
+complains about it missing. The "Screenshot (window)" capture mode
+additionally needs `xdotool`; without it, "Screenshot (region)" still
+works fine on its own.
 
 1. Clone the repo into some regular (networked) qube first:
    ```sh

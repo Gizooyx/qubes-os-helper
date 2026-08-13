@@ -1,12 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Gizooyx
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Standalone modal dialogs: the remote file/folder picker for a qube, and
-the mandatory pre-install review dialog for Salt formulas."""
+"""Standalone modal dialogs: the remote file/folder picker for a qube, the
+mandatory pre-install review dialog for Salt formulas, and the region-select
+overlay for the screenshot feature."""
 
 import os
 
-from PyQt6 import QtCore, QtWidgets
+from PyQt6 import QtCore, QtGui, QtWidgets
 
 from qubes_helper.core import _shquote
 from qubes_helper.widgets import LogView
@@ -174,3 +175,46 @@ class FormulaPreviewDialog(QtWidgets.QDialog):
     def confirm(parent, formula_name, commands, sls_preview):
         dialog = FormulaPreviewDialog(formula_name, commands, sls_preview, parent)
         return dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
+
+
+class RegionSelectDialog(QtWidgets.QDialog):
+    """Fullscreen, frameless overlay showing an already-grabbed screen
+    with a dim tint; QRubberBand for the actual drag-select. Esc
+    cancels. background_pixmap is grabbed by the caller beforehand -
+    this dialog only handles the interactive selection."""
+
+    def __init__(self, background_pixmap, parent=None):
+        super().__init__(parent, QtCore.Qt.WindowType.FramelessWindowHint)
+        self.background = background_pixmap
+        self.setGeometry(0, 0, background_pixmap.width(), background_pixmap.height())
+        self.setCursor(QtCore.Qt.CursorShape.CrossCursor)
+        self.origin = None
+        self.selected_rect = None
+        self.rubber_band = QtWidgets.QRubberBand(QtWidgets.QRubberBand.Shape.Rectangle, self)
+
+    def paintEvent(self, event):
+        painter = QtGui.QPainter(self)
+        painter.drawPixmap(0, 0, self.background)
+        painter.fillRect(self.rect(), QtGui.QColor(0, 0, 0, 90))
+
+    def mousePressEvent(self, event):
+        self.origin = event.position().toPoint()
+        self.rubber_band.setGeometry(QtCore.QRect(self.origin, QtCore.QSize()))
+        self.rubber_band.show()
+
+    def mouseMoveEvent(self, event):
+        if self.origin is not None:
+            self.rubber_band.setGeometry(QtCore.QRect(self.origin, event.position().toPoint()).normalized())
+
+    def mouseReleaseEvent(self, event):
+        if self.origin is not None:
+            rect = QtCore.QRect(self.origin, event.position().toPoint()).normalized()
+            if rect.width() > 2 and rect.height() > 2:
+                self.selected_rect = rect
+                self.accept()
+            else:
+                self.reject()
+
+    def keyPressEvent(self, event):
+        if event.key() == QtCore.Qt.Key.Key_Escape:
+            self.reject()
