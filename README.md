@@ -88,16 +88,13 @@ cat > ~/.local/share/applications/qubes-helper.desktop << 'EOF'
 Type=Application
 Name=QubesOS Helper
 Comment=File transfer, clipboard, Salt formulas, overview, software inventory, qube creation, encrypted pool and backup
-Exec=python3 -m qubes_helper
-Path=/path/to/qubes-os-helper
+Exec=python3 /home/user/qubes-os-helper/qubes_helper.py
 Icon=preferences-system
 Terminal=false
 Categories=System;
 StartupNotify=true
 EOF
 ```
-
-Adjust `Path=` to wherever you cloned/copied this project.
 
 ## Salt Formulas
 
