@@ -137,13 +137,16 @@ A formula is recognized one of two ways:
 
 ```
 qubes_helper/
-├── core.py            # pure logic, zero Qt dependency
-├── icons.py            # Qt icon/status-dot helpers
-├── widgets.py          # shared building blocks (CommandRunner, LogView, ...)
-├── dialogs.py           # standalone modal dialogs
-├── main_window.py       # wires all tabs together
-├── app.py                # entry point
-└── tabs/                 # one module per tab
+├── core.py                # pure logic, zero Qt dependency
+├── icons.py                # Qt icon/status-dot helpers
+├── widgets.py               # shared building blocks (CommandRunner, LogView, ...)
+├── dialogs.py                # standalone modal dialogs
+├── main_window.py             # wires all tabs together
+├── app.py                      # entry point
+├── __init__.py                  # package marker
+├── __main__.py                   # `python -m qubes_helper` entry point
+├── ephemeralpool_boot.py          # systemd boot/shutdown script for Ephemeral Pool
+└── tabs/                           # one module per tab
 ```
 <img width="898" height="890" alt="file" src="https://github.com/user-attachments/assets/3ddbb511-fe3d-4f7a-97c2-80c73a59978d" />
 <img width="892" height="890" alt="text" src="https://github.com/user-attachments/assets/5b14f5cd-889b-4bcb-aa60-02642c30893e" />
