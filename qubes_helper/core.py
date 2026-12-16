@@ -66,6 +66,7 @@ def extract_pkg_name(line):
 # states to run and where; without one, the legacy clone/repo/create
 # convention is assumed. See the qubes-helper.json section in README.md.
 
+FORMULA_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 FORMULA_STATE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 FORMULA_TARGET_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -140,10 +141,12 @@ def formula_scan_snippet(base_dir):
     )
 
 
-def detect_formulas(list_cmd_prefix, list_cmd):
+def detect_formulas(list_cmd_prefix, list_cmd, untrusted=False):
     """Run list_cmd_prefix + list_cmd (a full argv list) and parse one
     formula name per output line. Shared shape for both the remote (qube)
-    and local (/srv/salt) detection paths."""
+    and local (/srv/salt) detection paths. untrusted=True is for the
+    list a qube prints: only plain formula names are kept, so a qube
+    can't offer Salt's own _grains, _modules or top.sls for copying."""
     try:
         r = subprocess.run(list_cmd_prefix + list_cmd, capture_output=True, text=True, timeout=20)
     except Exception:
@@ -152,13 +155,15 @@ def detect_formulas(list_cmd_prefix, list_cmd):
     if r.returncode != 0:
         return [], (r.stderr.strip() or f"exit code {r.returncode}")
     names = sorted({l.strip() for l in r.stdout.splitlines() if l.strip()})
+    if untrusted:
+        names = [n for n in names if FORMULA_NAME_RE.match(n)]
     return names, None
 
 
 def build_safe_remote_tar_extract_script(qube, remote_dir, remote_name, local_dest_dir, use_sudo=False):
     """Fetches remote_dir/remote_name from qube as a tar stream and
     extracts it into local_dest_dir - but refuses to extract if the
-    archive contains a symlink member, first.
+    archive holds anything other than plain files and folders, first.
 
     GNU tar rejects a literal '..' in a member's own path by default, but
     CVE-2025-45582 bypasses that with a two-step trick: one archive member
@@ -167,19 +172,27 @@ def build_safe_remote_tar_extract_script(qube, remote_dir, remote_name, local_de
     A single archive can order its own members to pull this off without
     needing two separate extractions. qube is not assumed trustworthy here
     - it's exactly the untrusted side of this operation, so its tar
-    stream is inspected before anything touches local_dest_dir."""
+    stream is inspected before anything touches local_dest_dir.
+
+    Hard links and special files are refused as well, since a hard link
+    can point at a file local_dest_dir already has. The member types are
+    captured in a variable before they are checked: under pipefail, a
+    listing that fails inside an if condition would read as a clean
+    archive, while here a failing tar stops the script. Extraction names remote_name, taken literally, so members
+    the qube adds beside it are left out."""
     remote_cmd = f"tar czf - -C {_shquote(remote_dir)} {_shquote(remote_name)}"
     sudo = "sudo " if use_sudo else ""
     return f"""set -euo pipefail
 TMP=$(mktemp /tmp/qh-tar-XXXXXX)
 trap 'rm -f "$TMP"' EXIT
 qvm-run --pass-io {_shquote(qube)} {_shquote(remote_cmd)} > "$TMP"
-if tar tvzf "$TMP" | cut -c1 | grep -q '^l'; then
-    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink - possible path-traversal attempt (CVE-2025-45582)" >&2
+NOT_PLAIN=$(tar tvzf "$TMP" | cut -c1 | tr -d 'd\\n-')
+if [ -n "$NOT_PLAIN" ]; then
+    echo "[!] Refusing to extract: archive from '{qube}' contains a symlink, hard link or special file" >&2
     exit 1
 fi
 mkdir -p {_shquote(local_dest_dir)}
-{sudo}tar xzf "$TMP" -C {_shquote(local_dest_dir)}
+{sudo}tar xzf "$TMP" --no-unquote -C {_shquote(local_dest_dir)} -- {_shquote(remote_name)}
 """
 
 
