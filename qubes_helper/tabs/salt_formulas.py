@@ -151,7 +151,7 @@ class SaltFormulaTab(QtWidgets.QWidget):
         QtWidgets.QApplication.processEvents()
         inner = formula_scan_snippet(_shquote(parent))
         cmd = f"qvm-run -p {_shquote(qube)} {_shquote(inner)}"
-        names, err = detect_formulas([], ["bash", "-c", cmd])
+        names, err = detect_formulas([], ["bash", "-c", cmd], untrusted=True)
         self.detect_btn.setEnabled(True)
         self.detected_list.clear()
         self.detected_list.addItems(names)

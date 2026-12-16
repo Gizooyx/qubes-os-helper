@@ -39,6 +39,7 @@ from qubes_helper.core import (
     build_ephemeralpool_uninstall_service_script,
     build_formula_commands,
     build_safe_remote_tar_extract_script,
+    detect_formulas,
     ephemeralpool_clone_name,
     extract_pkg_name,
     format_bytes,
@@ -210,6 +211,16 @@ class TestFormulaScanSnippet:
 
             assert result.returncode == 0
             assert result.stdout.strip() == "it's a dir"
+
+    def test_list_from_a_qube_keeps_only_plain_formula_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("vpn", "_modules", "top.sls", "-rf"):
+                os.makedirs(os.path.join(tmp, name))
+                open(os.path.join(tmp, name, "clone.top"), "w").close()
+            cmd = ["bash", "-c", formula_scan_snippet(_shquote(tmp))]
+
+            assert detect_formulas([], cmd, untrusted=True) == (["vpn"], None)
+            assert detect_formulas([], cmd) == (["-rf", "_modules", "top.sls", "vpn"], None)
 
 
 class TestValidateFormulaStep:
@@ -524,6 +535,44 @@ class TestSafeRemoteTarExtractScript:
         assert result.returncode != 0
         assert "symlink" in result.stderr.lower()
         assert not (tmp_path / "dest").exists() or not any((tmp_path / "dest").iterdir())
+
+    def test_member_beside_the_requested_name_is_not_extracted(self, tmp_path):
+        (tmp_path / "payload").mkdir()
+        (tmp_path / "payload" / "init.sls").write_text("payload: {}")
+        (tmp_path / "top.sls").write_text("base: {'*': [payload]}")
+        archive = tmp_path / "beside.tar.gz"
+        subprocess.run(["tar", "czf", str(archive), "-C", str(tmp_path), "top.sls", "payload"], check=True)
+
+        result = self._run_against_local_archive(tmp_path, archive)
+        assert result.returncode == 0, result.stderr
+        assert os.listdir(tmp_path / "dest") == ["payload"]
+        assert (tmp_path / "dest" / "payload" / "init.sls").read_text() == "payload: {}"
+
+    def test_hard_link_member_is_rejected(self, tmp_path):
+        (tmp_path / "payload").mkdir()
+        (tmp_path / "secret").write_text("the qube's copy")
+        os.link(tmp_path / "secret", tmp_path / "payload" / "notes.txt")
+        archive = tmp_path / "hardlink.tar.gz"
+        subprocess.run(["tar", "czf", str(archive), "-C", str(tmp_path), "secret", "payload"], check=True)
+        (tmp_path / "dest").mkdir()
+        (tmp_path / "dest" / "secret").write_text("dom0's own")
+
+        result = self._run_against_local_archive(tmp_path, archive)
+        assert result.returncode != 0
+        assert "hard link" in result.stderr
+        assert not (tmp_path / "dest" / "payload").exists()
+
+    def test_symlink_in_a_truncated_archive_is_not_extracted(self, tmp_path):
+        (tmp_path / "payload").mkdir()
+        (tmp_path / "payload" / "link").symlink_to("../../outside")
+        (tmp_path / "payload" / "zz_data").write_bytes(os.urandom(256 * 1024))
+        archive = tmp_path / "truncated.tar.gz"
+        subprocess.run(["tar", "czf", str(archive), "--sort=name", "-C", str(tmp_path), "payload"], check=True)
+        archive.write_bytes(archive.read_bytes()[: archive.stat().st_size // 2])
+
+        result = self._run_against_local_archive(tmp_path, archive)
+        assert result.returncode != 0
+        assert not (tmp_path / "dest").exists()
 
 
 class TestEphemeralpoolCloneName:
